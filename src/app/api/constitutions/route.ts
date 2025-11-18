@@ -1,19 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { constitutionService } from '@/services/constitution.service'
 import { AppError } from '@/lib/errors'
-import type { CreateConstitutionRequest } from '@/types'
+import { createConstitutionSchema, communityIdQuerySchema, validateRequestBody, validateQueryParams } from '@/lib/validation'
+import { z } from 'zod'
 
 export async function GET(request: NextRequest) {
   try {
-    const searchParams = request.nextUrl.searchParams
-    const communityId = searchParams.get('communityId')
-
-    if (!communityId) {
-      return NextResponse.json(
-        { error: 'communityId is required' },
-        { status: 400 }
-      )
-    }
+    const searchParams = Object.fromEntries(request.nextUrl.searchParams)
+    const { communityId } = validateQueryParams(communityIdQuerySchema, searchParams)
 
     const constitutions = await constitutionService.getConstitutionsByCommunity(
       communityId
@@ -27,17 +21,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: CreateConstitutionRequest = await request.json()
+    const body = await request.json()
+    const validatedData = validateRequestBody(createConstitutionSchema, body)
 
-    // Basic validation
-    if (!body.communityId || !body.title || !body.bodyMarkdown) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      )
-    }
-
-    const constitution = await constitutionService.createConstitution(body)
+    const constitution = await constitutionService.createConstitution(validatedData)
 
     return NextResponse.json(constitution, { status: 201 })
   } catch (error) {
@@ -47,6 +34,17 @@ export async function POST(request: NextRequest) {
 
 function handleError(error: unknown) {
   console.error('API Error:', error)
+
+  if (error instanceof z.ZodError) {
+    return NextResponse.json(
+      {
+        error: 'Validation error',
+        code: 'VALIDATION_ERROR',
+        details: error.errors
+      },
+      { status: 400 }
+    )
+  }
 
   if (error instanceof AppError) {
     return NextResponse.json(
