@@ -1,0 +1,133 @@
+// Prisma schema for Social Contract Constitution Designer
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A community that has constitutions
+model Community {
+  id            String                  @id @default(cuid())
+  name          String
+  description   String?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  constitutions ConstitutionDocument[]
+  members       Member[]
+
+  @@map("communities")
+}
+
+// A member of a community who can propose and review changes
+model Member {
+  id           String   @id @default(cuid())
+  communityId  String
+  name         String
+  email        String
+  role         String   @default("member") // member, admin, moderator
+  createdAt    DateTime @default(now())
+
+  community         Community         @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  proposedChanges   ChangeProposal[]  @relation("ProposedChanges")
+  reviews           ChangeReview[]
+
+  @@unique([communityId, email])
+  @@map("members")
+}
+
+// Main constitution document with version control
+model ConstitutionDocument {
+  id           String   @id @default(cuid())
+  communityId  String
+  title        String
+  version      Int      @default(1)
+  status       DocumentStatus @default(DRAFT)
+  bodyMarkdown String   @db.Text
+  createdAt    DateTime @default(now())
+  activatedAt  DateTime?
+  deprecatedAt DateTime?
+
+  community        Community          @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  sections         ConstitutionSection[]
+  changeProposals  ChangeProposal[]
+
+  @@unique([communityId, version])
+  @@index([communityId, status])
+  @@map("constitution_documents")
+}
+
+enum DocumentStatus {
+  DRAFT
+  ACTIVE
+  DEPRECATED
+}
+
+// Sections within a constitution document
+model ConstitutionSection {
+  id           String   @id @default(cuid())
+  documentId   String
+  orderIndex   Int
+  heading      String
+  bodyMarkdown String   @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  document ConstitutionDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, orderIndex])
+  @@map("constitution_sections")
+}
+
+// Proposed changes to a constitution
+model ChangeProposal {
+  id                  String   @id @default(cuid())
+  documentId          String
+  proposerMemberId    String
+  title               String
+  proposedDiffMarkdown String  @db.Text
+  rationaleMarkdown   String   @db.Text
+  status              ProposalStatus @default(OPEN)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  resolvedAt          DateTime?
+
+  document  ConstitutionDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  proposer  Member              @relation("ProposedChanges", fields: [proposerMemberId], references: [id], onDelete: Cascade)
+  reviews   ChangeReview[]
+
+  @@index([documentId, status])
+  @@map("change_proposals")
+}
+
+enum ProposalStatus {
+  OPEN
+  ACCEPTED
+  REJECTED
+}
+
+// Reviews of proposed changes
+model ChangeReview {
+  id               String   @id @default(cuid())
+  changeProposalId String
+  reviewerMemberId String
+  decision         ReviewDecision
+  commentMarkdown  String   @db.Text
+  createdAt        DateTime @default(now())
+
+  changeProposal ChangeProposal @relation(fields: [changeProposalId], references: [id], onDelete: Cascade)
+  reviewer       Member         @relation(fields: [reviewerMemberId], references: [id], onDelete: Cascade)
+
+  @@unique([changeProposalId, reviewerMemberId])
+  @@map("change_reviews")
+}
+
+enum ReviewDecision {
+  APPROVE
+  REQUEST_CHANGES
+  REJECT
+}
